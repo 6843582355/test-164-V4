@@ -1,0 +1,60 @@
+name: Extract RocketSim archive
+
+on:
+  push:
+    paths:
+      - RocketSim-main.zip
+      - .github/workflows/extract-rocketsim.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extract-rocketsim-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract RocketSim-main.zip
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          from shutil import move, rmtree
+          from tempfile import TemporaryDirectory
+          from zipfile import ZipFile
+
+          archive = Path("RocketSim-main.zip")
+          with ZipFile(archive) as zip_file, TemporaryDirectory() as temp_dir:
+              for entry in zip_file.infolist():
+                  path = PurePosixPath(entry.filename)
+                  if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != "RocketSim-main":
+                      raise ValueError(f"Unexpected path in archive: {entry.filename}")
+
+              zip_file.extractall(temp_dir)
+              extracted = Path(temp_dir, "RocketSim-main")
+              if not extracted.is_dir():
+                  raise ValueError("Archive does not contain a RocketSim-main directory")
+
+              destination = Path("RocketSim-main")
+              if destination.exists():
+                  rmtree(destination)
+              move(str(extracted), str(destination))
+          PY
+
+      - name: Commit extracted files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all -- RocketSim-main
+          if git diff --cached --quiet; then
+            echo "RocketSim-main is already up to date."
+            exit 0
+          fi
+          git commit -m "Extract RocketSim-main.zip"
+          git push
